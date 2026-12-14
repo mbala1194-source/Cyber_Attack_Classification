@@ -18,6 +18,8 @@ from sklearn.utils.class_weight import compute_sample_weight
 from xgboost import XGBClassifier
 from sklearn.utils import estimator_html_repr
 import streamlit.components.v1 as components
+import pickle
+import os  
 
 # =====================================================
 # 1. PAGE CONFIGURATION
@@ -503,6 +505,16 @@ with tab3:
         with st.spinner("Fitting XGBoost pipeline on training data..."):
             sample_weights = compute_sample_weight(class_weight="balanced", y=y_train)
             xgb_pipeline.fit(x_train, y_train, classifier__sample_weight=sample_weights)
+            xgb_artifacts = {
+                "model": xgb_pipeline,
+                "label_encoder": le,
+                "feature_cols": list(x_train.columns),
+                "medians": x_train.median().to_dict(),
+                "X_test_sample": x_test.iloc[:100],
+                "y_test_sample": le.inverse_transform(y_test[:100]),
+        }
+            with open("xgb_cyber_model.pkl", "wb") as f:
+                pickle.dump(xgb_artifacts, f)
             st.session_state["trained_xgb_pipeline"] = xgb_pipeline
             st.success("XGBoost pipeline trained successfully!")
 
@@ -537,6 +549,54 @@ with tab3:
 # =====================================================
 
 with tab4:
+    st.header("🔍 Live Cyber Attack Prediction (XGBoost)")
+    if not os.path.exists("xgb_cyber_model.pkl"):
+        st.info(
+            "Please go to **Tab 3 (Model Performance)** and click **Train XGBoost"
+            " Pipeline** first."
+        )
+        st.stop()
+    with open("xgb_cyber_model.pkl", "rb") as f:
+            data = pickle.load(f)
+    model = data["model"]
+    le = data["label_encoder"]
+    feature_cols = data["feature_cols"]
+    medians = data["medians"]
+    X_sample = data["X_test_sample"]
+    y_sample = data["y_test_sample"]
+
+    mode = st.radio("Input Mode:", ["Pick Test Sample", "Manual Entry"])
+    user_input = medians.copy()
+    actual_label = None 
+
+    if mode == "Pick Test Sample":
+        idx = st.selectbox("Select sample row:", range(len(X_sample)))
+        user_input = X_sample.iloc[idx].to_dict()
+        actual_label = y_sample[idx]
+        st.write("Actual Label:", actual_label) 
+    else:
+        for col in feature_cols[:6]: 
+            user_input[col] = st.number_input(col, value=float(medians[col])) 
+    if st.button("Predict"):
+        input_df = pd.DataFrame([user_input])[feature_cols]
+        pred = model.predict(input_df)[0]
+        pred_label = le.inverse_transform([pred])[0]
+        probs = model.predict_proba(input_df)[0]
+
+        st.success(f"Predicted: {pred_label}")
+        if actual_label is not None:
+            st.write("Correct?" , pred_label == actual_label)  
+
+        prob_df = pd.DataFrame(
+        {"Attack Type": le.classes_, "Probability (%)": probs * 100}
+    )
+        st.dataframe(prob_df)  
+                
+
+
+    
+        
+
     st.header("Model Comparison: Random Forest vs. XGBoost")
     col1, col2, col3 = st.columns(3)
     with col1:
