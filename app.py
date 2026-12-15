@@ -583,9 +583,42 @@ with tab4:
         pred_label = le.inverse_transform([pred])[0]
         probs = model.predict_proba(input_df)[0]
 
-        st.success(f"Predicted: {pred_label}")
-        if actual_label is not None:
-            st.write("Correct?" , pred_label == actual_label)  
+        normal_idx = list(le.classes_).index("Normal Traffic")
+        risk_score = round(float((1 - probs[normal_idx]) * 100), 2)
+
+        if risk_score >= 80:
+            risk_status = "🔴 High Risk"
+        elif risk_score >= 40:
+            risk_status = "🟠 Medium Risk"
+        else:
+            risk_status = "🟢 Low Risk"
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.metric(
+                label="Actual Attack Type",
+                value=actual_label if actual_label is not None else "Manual Input",
+      )
+        with col2:
+            st.metric(
+                label="Predicted Attack Type",
+                value=pred_label,
+                delta=(
+                    ("✅ Match" if pred_label == actual_label else "❌ Mismatch")
+              if actual_label is not None
+              else None
+          ),
+          delta_color="normal" if pred_label == actual_label else "inverse",
+            )
+        with col3:
+            st.metric(
+                label="Threat Risk Score",
+                value=f"{risk_score:.2f}%",
+                delta=risk_status,
+                delta_color="inverse" if risk_score >= 40 else "normal",
+      )   
+        st.progress(min(int(risk_score), 100))
+
+        
 
         prob_df = pd.DataFrame(
         {"Attack Type": le.classes_, "Probability (%)": probs * 100}
